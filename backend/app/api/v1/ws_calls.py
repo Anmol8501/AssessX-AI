@@ -18,7 +18,7 @@ import logging
 import re
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
 from fastapi import APIRouter
@@ -112,14 +112,24 @@ def _clean(value: object) -> bool:
     return isinstance(value, str) and 0 < len(value) <= _SDP_MAX
 
 
+_DEFAULT_SESSION = _session
+
+
+async def _run_sync[T](fn: Callable[..., T], /, *args: object) -> T:
+    """Offload sync DB work to a worker thread in production; stay on-thread when tests share one Session."""
+    if _session is _DEFAULT_SESSION:
+        return await asyncio.to_thread(fn, *args)
+    return fn(*args)
+
+
 @router.websocket("/ws/interview-calls/{call_id}")
 async def interview_call(ws: WebSocket, call_id: uuid.UUID) -> None:
-    found = await asyncio.to_thread(authenticate, ws, "call", _legacy)
+    found = await _run_sync(authenticate, ws, "call", _legacy)
     if found is None:
         await ws.close(code=_POLICY_VIOLATION)
         return
     user, session_id = found
-    side = await asyncio.to_thread(_side, call_id, user)
+    side = await _run_sync(_side, call_id, user)
     if side is None:
         await ws.accept()
         await ws.send_json(_msg(CallMessage.ERROR, error="forbidden"))

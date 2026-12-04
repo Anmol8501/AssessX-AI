@@ -19,7 +19,7 @@ import asyncio
 import logging
 import re
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 
@@ -65,6 +65,16 @@ def _session() -> Iterator[Session]:
         db.close()
 
 
+_DEFAULT_SESSION = _session
+
+
+async def _run_sync[T](fn: Callable[..., T], /, *args: object) -> T:
+    """Offload sync DB work to a worker thread in production; stay on-thread when tests share one Session."""
+    if _session is _DEFAULT_SESSION:
+        return await asyncio.to_thread(fn, *args)
+    return fn(*args)
+
+
 def _authenticate(token: str | None) -> User | None:
     """Resolves a token to a live user, or None. Uses its own short-lived DB session."""
     if not token:
@@ -105,7 +115,7 @@ def _offer_id(data: dict) -> dict[str, str]:
 
 @router.websocket("/ws/admin/monitoring")
 async def admin_monitoring(ws: WebSocket) -> None:
-    found = await asyncio.to_thread(authenticate, ws, "monitoring", _legacy)
+    found = await _run_sync(authenticate, ws, "monitoring", _legacy)
     if found is None:
         await ws.close(code=_POLICY_VIOLATION)
         return
@@ -152,7 +162,7 @@ async def _handle_admin_message(
     attempt_id = _as_uuid(data.get("attempt_id"))
 
     if kind == MessageType.WATCH.value and attempt_id is not None:
-        if not await asyncio.to_thread(_is_active_monitorable, attempt_id):
+        if not await _run_sync(_is_active_monitorable, attempt_id):
             await ws.send_json(
                 message(MessageType.ERROR, error="not_monitorable", attempt_id=str(attempt_id))
             )
@@ -166,7 +176,7 @@ async def _handle_admin_message(
             )
             return
 
-        allowed, expires_at = await asyncio.to_thread(_validate_watch_grant, admin_id, attempt_id, grant_id)
+        allowed, expires_at = await _run_sync(_validate_watch_grant, admin_id, attempt_id, grant_id)
         if not allowed or expires_at is None:
             await ws.send_json(
                 message(MessageType.ERROR, error="stream_grant_expired", attempt_id=str(attempt_id))
@@ -196,7 +206,7 @@ async def _handle_admin_message(
             grant_id, exp = grant_info
             grant_invalid = exp <= utcnow()
             if not grant_invalid and grant_id is not None:
-                valid, _ = await asyncio.to_thread(_validate_watch_grant, admin_id, attempt_id, grant_id)
+                valid, _ = await _run_sync(_validate_watch_grant, admin_id, attempt_id, grant_id)
                 grant_invalid = not valid
             if grant_invalid:
                 watch_grants.pop(attempt_id, None)
@@ -223,13 +233,13 @@ async def _stop_watch(ws: WebSocket, attempt_id: uuid.UUID) -> None:
 
 @router.websocket("/ws/candidates/me/proctoring")
 async def candidate_proctoring(ws: WebSocket) -> None:
-    found = await asyncio.to_thread(authenticate, ws, "proctoring", _legacy)
+    found = await _run_sync(authenticate, ws, "proctoring", _legacy)
     attempt_id = _as_uuid(ws.query_params.get("attempt_id"))
     if found is None or attempt_id is None:
         await ws.close(code=_POLICY_VIOLATION)
         return
     user, session_id = found
-    owned = await asyncio.to_thread(_owned_active_session, user.id, attempt_id)
+    owned = await _run_sync(_owned_active_session, user.id, attempt_id)
     if user.role is not UserRole.CANDIDATE or not owned:
         await ws.accept()
         await ws.send_json(message(MessageType.ERROR, error="forbidden"))
@@ -270,7 +280,7 @@ async def _broadcast_session(attempt_id: uuid.UUID) -> None:
             return MonitoringService(db).session_delta(attempt_id)
 
     try:
-        delta = await asyncio.to_thread(_load_delta)
+        delta = await _run_sync(_load_delta)
     except Exception:  # noqa: BLE001 — presence is best-effort; the admin's REST refresh is authoritative
         log.debug("Presence broadcast skipped", exc_info=True)
         return
