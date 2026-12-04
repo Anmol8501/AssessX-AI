@@ -311,21 +311,24 @@ def test_a_socket_without_a_valid_ticket_is_recorded(client, db):
 # -- admin MFA (CX-07) -----------------------------------------------------------------------------
 
 
-def _enrol(client, helpers: Helpers, users) -> tuple[str, str, list[str]]:
+def _enrol(client, helpers: Helpers, users, *, step: int | None = None) -> tuple[str, str, list[str]]:
     token = helpers.token_for(users["admin"].email, ADMIN_PASSWORD)
     bearer = helpers.bearer(token)
     enrolment = client.post("/api/v1/auth/mfa/enroll", headers=bearer).json()
     secret = enrolment["secret"]
     assert enrolment["otpauth_uri"].startswith("otpauth://totp/AssessX")
     codes = client.post(
-        "/api/v1/auth/mfa/enable", json={"code": totp(secret, current_step())}, headers=bearer
+        "/api/v1/auth/mfa/enable",
+        json={"code": totp(secret, current_step() if step is None else step)},
+        headers=bearer,
     )
     assert codes.status_code == 200, codes.text
     return token, secret, codes.json()["recovery_codes"]
 
 
 def test_mfa_enrolment_verification_replay_and_recovery(client, db, helpers: Helpers, users):
-    _, secret, recovery = _enrol(client, helpers, users)
+    enrol_step = current_step()
+    _, secret, recovery = _enrol(client, helpers, users, step=enrol_step)
     assert len(recovery) == 10
     login = helpers.login_admin(users["admin"].email, ADMIN_PASSWORD).json()
     assert login["mfa"] == "required"
@@ -340,9 +343,9 @@ def test_mfa_enrolment_verification_replay_and_recovery(client, db, helpers: Hel
 
     assert client.post("/api/v1/auth/mfa/verify", json={"code": "000000"}, headers=bearer).status_code == 400
     assert events(db, "mfa_failed")
-    replay = totp(secret, current_step())  # the step used at enrolment: never accepted again
+    replay = totp(secret, enrol_step)  # the step used at enrolment: never accepted again
     assert client.post("/api/v1/auth/mfa/verify", json={"code": replay}, headers=bearer).status_code == 400
-    fresh = totp(secret, current_step() + 1)
+    fresh = totp(secret, max(enrol_step, current_step()) + 1)
     assert client.post("/api/v1/auth/mfa/verify", json={"code": fresh}, headers=bearer).status_code == 204
     assert client.get("/api/v1/assessments", headers=bearer).status_code == 200
 
