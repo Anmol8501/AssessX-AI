@@ -1,6 +1,8 @@
 fastapi==0.142.2
 # Pinned on its own: FastAPI accepts older Starlette releases with known vulnerabilities (Phase 8B).
 starlette==1.7.0
+# Pinned to match requirements.lock: opentelemetry-api 1.46.0 breaks FastAPI 0.142.2 telemetry get_logger().
+opentelemetry-api==1.45.2
 uvicorn[standard]==0.37.0
 sqlalchemy==2.0.43
 alembic==1.16.5
