@@ -1,3 +1,4 @@
+import asyncio
 import contextlib
 import logging
 import uuid
@@ -119,17 +120,25 @@ async def secondary_camera_signaling_ws(
     """WebRTC signaling relay between candidate desktop and mobile phone."""
     await websocket.accept()
 
-    # Validate session and token
-    with SessionLocal() as db:
-        service = SecondaryCameraService(db)
-        try:
-            _ = service.get_session(session_id)
-            if role == "mobile" and (not token or not service.verify_mobile_token(session_id, token)):
-                await websocket.close(code=4003, reason="Unauthorized mobile token")
-                return
-        except Exception:
-            await websocket.close(code=4004, reason="Session not found")
-            return
+    # Validate session and token off the asyncio event loop
+    def _validate() -> int | None:
+        with SessionLocal() as db:
+            service = SecondaryCameraService(db)
+            try:
+                _ = service.get_session(session_id)
+                if role == "mobile" and (not token or not service.verify_mobile_token(session_id, token)):
+                    return 4003
+                return None
+            except Exception:
+                return 4004
+
+    close_code = await asyncio.to_thread(_validate)
+    if close_code == 4003:
+        await websocket.close(code=4003, reason="Unauthorized mobile token")
+        return
+    if close_code == 4004:
+        await websocket.close(code=4004, reason="Session not found")
+        return
 
     if session_id not in _rooms:
         _rooms[session_id] = {}

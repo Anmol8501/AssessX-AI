@@ -13,6 +13,7 @@ stored first, then delivered to both. No media passes through — WebRTC is peer
 is recorded.
 """
 
+import asyncio
 import logging
 import re
 import time
@@ -113,12 +114,12 @@ def _clean(value: object) -> bool:
 
 @router.websocket("/ws/interview-calls/{call_id}")
 async def interview_call(ws: WebSocket, call_id: uuid.UUID) -> None:
-    found = authenticate(ws, "call", _legacy)
+    found = await asyncio.to_thread(authenticate, ws, "call", _legacy)
     if found is None:
         await ws.close(code=_POLICY_VIOLATION)
         return
     user, session_id = found
-    side = _side(call_id, user)
+    side = await asyncio.to_thread(_side, call_id, user)
     if side is None:
         await ws.accept()
         await ws.send_json(_msg(CallMessage.ERROR, error="forbidden"))

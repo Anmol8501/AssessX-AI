@@ -15,6 +15,7 @@ over WebRTC; the WebSocket is signaling and state only. The database (reached vi
 authoritative, so a missed message is corrected by the admin's periodic refresh/reconnect.
 """
 
+import asyncio
 import logging
 import re
 import uuid
@@ -104,7 +105,7 @@ def _offer_id(data: dict) -> dict[str, str]:
 
 @router.websocket("/ws/admin/monitoring")
 async def admin_monitoring(ws: WebSocket) -> None:
-    found = authenticate(ws, "monitoring", _legacy)
+    found = await asyncio.to_thread(authenticate, ws, "monitoring", _legacy)
     if found is None:
         await ws.close(code=_POLICY_VIOLATION)
         return
@@ -151,7 +152,7 @@ async def _handle_admin_message(
     attempt_id = _as_uuid(data.get("attempt_id"))
 
     if kind == MessageType.WATCH.value and attempt_id is not None:
-        if not _is_active_monitorable(attempt_id):
+        if not await asyncio.to_thread(_is_active_monitorable, attempt_id):
             await ws.send_json(
                 message(MessageType.ERROR, error="not_monitorable", attempt_id=str(attempt_id))
             )
@@ -165,7 +166,7 @@ async def _handle_admin_message(
             )
             return
 
-        allowed, expires_at = _validate_watch_grant(admin_id, attempt_id, grant_id)
+        allowed, expires_at = await asyncio.to_thread(_validate_watch_grant, admin_id, attempt_id, grant_id)
         if not allowed or expires_at is None:
             await ws.send_json(
                 message(MessageType.ERROR, error="stream_grant_expired", attempt_id=str(attempt_id))
@@ -193,9 +194,10 @@ async def _handle_admin_message(
         grant_info = watch_grants.get(attempt_id)
         if grant_info is not None:
             grant_id, exp = grant_info
-            grant_invalid = exp <= utcnow() or (
-                grant_id is not None and not _validate_watch_grant(admin_id, attempt_id, grant_id)[0]
-            )
+            grant_invalid = exp <= utcnow()
+            if not grant_invalid and grant_id is not None:
+                valid, _ = await asyncio.to_thread(_validate_watch_grant, admin_id, attempt_id, grant_id)
+                grant_invalid = not valid
             if grant_invalid:
                 watch_grants.pop(attempt_id, None)
                 await _stop_watch(ws, attempt_id)
@@ -221,13 +223,14 @@ async def _stop_watch(ws: WebSocket, attempt_id: uuid.UUID) -> None:
 
 @router.websocket("/ws/candidates/me/proctoring")
 async def candidate_proctoring(ws: WebSocket) -> None:
-    found = authenticate(ws, "proctoring", _legacy)
+    found = await asyncio.to_thread(authenticate, ws, "proctoring", _legacy)
     attempt_id = _as_uuid(ws.query_params.get("attempt_id"))
     if found is None or attempt_id is None:
         await ws.close(code=_POLICY_VIOLATION)
         return
     user, session_id = found
-    if user.role is not UserRole.CANDIDATE or not _owned_active_session(user.id, attempt_id):
+    owned = await asyncio.to_thread(_owned_active_session, user.id, attempt_id)
+    if user.role is not UserRole.CANDIDATE or not owned:
         await ws.accept()
         await ws.send_json(message(MessageType.ERROR, error="forbidden"))
         await ws.close(code=_POLICY_VIOLATION)
@@ -261,9 +264,13 @@ async def _broadcast_session(attempt_id: uuid.UUID) -> None:
     """Pushes the attempt's current tile (including candidate presence) to connected admins."""
     if not hub.has_admins:
         return
-    try:
+
+    def _load_delta() -> dict:
         with _session() as db:
-            delta = MonitoringService(db).session_delta(attempt_id)
+            return MonitoringService(db).session_delta(attempt_id)
+
+    try:
+        delta = await asyncio.to_thread(_load_delta)
     except Exception:  # noqa: BLE001 — presence is best-effort; the admin's REST refresh is authoritative
         log.debug("Presence broadcast skipped", exc_info=True)
         return

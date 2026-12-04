@@ -162,10 +162,10 @@ export function ExamRunner({ attempt, headerExtra, onFinished, onStale }: ExamRu
 
   // Automatic submission when examination deadline expires
   useEffect(() => {
-    if (clock.finished && !submitting && !submissionReceipt) {
+    if (clock.finished && !submitting && !submissionReceipt && !submitError) {
       void handlePhase3CSubmit(true)
     }
-  }, [clock.finished, submitting, submissionReceipt, handlePhase3CSubmit])
+  }, [clock.finished, submitting, submissionReceipt, submitError, handlePhase3CSubmit])
 
   if (submissionReceipt) {
     return (

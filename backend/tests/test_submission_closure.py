@@ -211,3 +211,55 @@ def test_submission_closure_service_exit_token_str_secret_key(monkeypatch):
     monkeypatch.setattr(sc_module, "get_settings", lambda: SimpleNamespace(secret_key=""))
     with pytest.raises(RuntimeError):
         svc._sign_exit_token(attempt_id, candidate_id, "DEV-1", "RCPT-1", expires_at)
+
+
+def test_submission_receipt_and_admin_detail_use_user_name_not_first_name():
+    """Regression test: User has `.name`/`.email`, not `.first_name`/`.last_name`."""
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from app.models.attempt import AttemptStatus
+    from app.services.submission_closure import SubmissionClosureService
+
+    candidate_id = uuid.uuid4()
+    attempt_id = uuid.uuid4()
+    assessment_id = uuid.uuid4()
+    submission_id = uuid.uuid4()
+    now = datetime.now(UTC)
+
+    # SimpleNamespace intentionally lacks first_name / last_name
+    candidate = SimpleNamespace(id=candidate_id, name="Aarav Sharma", email="aarav@example.com")
+    attempt = SimpleNamespace(
+        id=attempt_id,
+        assessment_id=assessment_id,
+        candidate_id=candidate_id,
+        candidate=candidate,
+        assessment=SimpleNamespace(title="Midterm CS101"),
+        is_finalized=True,
+        receipt_id="RCPT-TEST-001",
+        submission_id=submission_id,
+        submitted_at=now,
+        finalized_at=now,
+        submission_type="AUTOMATIC_TIMEOUT",
+        snapshot_hash="a" * 64,
+        status=AttemptStatus.SUBMITTED,
+        closure_status="RESTORED",
+        closure_completed_at=now,
+        answer_snapshot=None,
+    )
+
+    db = MagicMock()
+    db.get.return_value = attempt
+    svc = SubmissionClosureService(db)
+    svc.attempt_service = MagicMock()
+    svc.attempt_service.get_attempt.return_value = attempt
+    svc.attempt_service.questions_for.return_value = [SimpleNamespace(id=uuid.uuid4())]
+    svc.attempt_service.answers_for.return_value = [SimpleNamespace(is_answered=True)]
+
+    receipt = svc.get_receipt(candidate, attempt_id)
+    assert receipt.candidate_name == "Aarav Sharma"
+    assert receipt.receipt_id == "RCPT-TEST-001"
+
+    detail = svc.get_admin_submission_detail(attempt_id)
+    assert detail.candidate_name == "Aarav Sharma"
+    assert detail.receipt_id == "RCPT-TEST-001"

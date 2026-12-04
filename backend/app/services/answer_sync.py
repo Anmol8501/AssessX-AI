@@ -298,9 +298,7 @@ class SessionContinuityService:
             is_dropped_out = True
 
         answers = self.attempt_service.answers_for(attempt)
-        candidate_name = f"{attempt.candidate.first_name} {attempt.candidate.last_name}".strip()
-        if not candidate_name:
-            candidate_name = attempt.candidate.email
+        candidate_name = (attempt.candidate.name or "").strip() or attempt.candidate.email
 
         return AttemptContinuitySummary(
             attempt_id=attempt.id,

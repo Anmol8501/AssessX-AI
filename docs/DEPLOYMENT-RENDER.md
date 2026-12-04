@@ -80,6 +80,7 @@ into tickets/chat.
 | `FORWARDED_ALLOW_IPS` | `*` — trust Render's proxy for `X-Forwarded-*` (client IP / scheme); read natively by uvicorn | yes |
 | `DB_POOL_SIZE` | `3` | recommended |
 | `DB_MAX_OVERFLOW` | `2` | recommended |
+| `PASSWORD_HASH_CONCURRENCY` | `1` | recommended on Render Free (512 MB RAM: caps Argon2id at 64 MiB instead of 128 MiB during concurrent logins) |
 | `LOG_LEVEL` | `INFO` | optional |
 | `SESSION_TTL_HOURS`, `SESSION_REMEMBER_TTL_DAYS`, `LOGIN_CHALLENGE_TTL_SECONDS` | defaults 12 / 30 / 300 | optional |
 | `STUN_URLS` | default `stun:stun.cloudflare.com:3478,stun:stun.l.google.com:19302` | optional |

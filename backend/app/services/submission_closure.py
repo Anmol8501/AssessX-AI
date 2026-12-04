@@ -205,7 +205,7 @@ class SubmissionClosureService:
 
         questions = self.attempt_service.questions_for(attempt)
         answers = self.attempt_service.answers_for(attempt)
-        candidate_name = f"{candidate.first_name} {candidate.last_name}".strip() or candidate.email
+        candidate_name = (candidate.name or "").strip() or candidate.email
 
         return SubmissionReceiptResponse(
             receipt_id=attempt.receipt_id,
@@ -354,9 +354,7 @@ class SubmissionClosureService:
 
         questions = self.attempt_service.questions_for(attempt)
         answers = self.attempt_service.answers_for(attempt)
-        first_name = attempt.candidate.first_name or ""
-        last_name = attempt.candidate.last_name or ""
-        candidate_name = f"{first_name} {last_name}".strip() or attempt.candidate.email
+        candidate_name = (attempt.candidate.name or "").strip() or attempt.candidate.email
 
         return AdminSubmissionDetail(
             attempt_id=attempt.id,
