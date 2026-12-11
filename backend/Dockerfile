@@ -1,6 +1,6 @@
 # AssessX API — development/CI image. Migrations run on start; the app listens on 8000.
 # Pinned to a digest (Phase 8B, BX-14): the same base image every build. Dependabot proposes updates.
-FROM python:3.13-slim@sha256:2b6e177adb67a564bba97e6f0eab8760a7dc3645582d70277a055a4327a737e5
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
